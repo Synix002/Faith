@@ -11,7 +11,23 @@ const random=()=>crypto.randomBytes(32).toString('hex')
 const {moderation,matches}=require('./moderation.cjs')
 const policy=moderation(db)
 const exists=n=>sql('SELECT name FROM users WHERE name=? AND name NOT IN (SELECT name FROM removed)').get(n)
-const hash=(p,s)=>crypto.scryptSync(p,s,64).toString('hex')
+const saltV2=()=>'a2:'+random()
+const hash=(p,s)=>(s.startsWith('a2:')?crypto.argon2Sync('argon2id',{message:p,nonce:s,memory:19456,passes:2,parallelism:1,tagLength:64}):crypto.scryptSync(p,s,64)).toString('hex')
+const tempCodes=new Set(["644824c7cf83a5a0617e824202fc4cd4f4ade6735fa05a47498cf0880656a0ae", "9858a77fd9f5f453d2460ea68784a15b598030c2287f8863794ad57b40598692", "e2d415c0f589b1a62b41dbd17a7515fe0c18796c57e4eb80dfa9c522013264e7", "6eaac19dd0dae8108cb62b0eacc9e3d8d7a9dd72043a9ab89f8f6a3cb1497fa8", "09f4bf5a7774d9a0f8f5007cf07e02c57f8680cad65d9bfd208a4ec2c97164cc", "ef13501ab13d68d874aebbe393489e29517733629a6fe955aff512ddfc0d0e62", "8ffa54d3b8a283f5e77873da58f2fea40bea22465a6331775a7423fa42059942", "a00e0114eb06dd5a86535a49693e60b80c5539a187f327c524d96141cd62d110", "9175254908765dd19af706f6a62e4df2814a361bc552a28048f7e624116f31fa", "59649c65c1a2618f245640326494296dba8e7f3e6954b47c4c1dce113d9ee3fc", "c8486e0e30925e58d95954d19c63fc2a288dd63d55069d1c673a98de181f7b42", "70e7baea39cc4248d747ce9df1911432d1f6f55ee96d58909dad9af3a83e446d", "015e9faf9b88261510e6cb68e3440839153f73170abd9992ae8c73db3c317eb3", "ee34bb5bdbd6b8164c52170e924b175c4584d2ad323adfbdc02d5cfbf444e4c1", "4efe177ccd2c1fb60db65b9fa16c1592eff8066bd18337306f72f379f14ec2fb", "47960933b247fad4cb73cc8412b28c5639eb50debf2dd7f8198d8664c96ff685", "450fbe7d0077127d0d929a57f4b9fc8fb89bf72825eabeb83553a88975a3252a", "16f49fd3b2c59160628f469e14e03bd1db2941d10951758c4fa38d5f47e17a19", "90a5af0586262320f1cec4771a6ceb1d7ad0a1530505d2ef8894fb0cbfc2f7f0", "dd0168b019294c645c788eeb71ac8c33befe620dc4e764dfe081e5d858a09c79"])
+const expires=1799334985649
+db.exec('CREATE TABLE IF NOT EXISTS testers(name TEXT PRIMARY KEY, emailKey TEXT UNIQUE, invitation TEXT UNIQUE)')
+
+function mailKeyFor(email){
+ if(typeof email!=='string'||email.length>254)return
+ let address=email.trim().toLowerCase()
+ if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/u.test(address))return
+ if(/@(googlemail|gmail)\.com$/.test(address)){
+ const local=address.split('@')[0].split('+')[0].replaceAll('.','')
+ if(!/^[a-z0-9]+$/.test(local))return
+ address=local+'@gmail.com'
+ }
+ return crypto.createHmac('sha256',mailSecret).update(address).digest('hex')
+}
 const attempts=new Map()
 function limited(key,max){
  const now=Date.now()
@@ -24,6 +40,7 @@ setInterval(()=>{
  for(const [k,r] of sessions)if(r.until<Date.now())sessions.delete(k)
 },60000).unref()
 const identity=require('./identity.cjs')(db)
+const mailSecret=fs.readFileSync(config.dbPath+'.mailkey')
 const social=require('./social.cjs')(db,sql,exists)
 db.exec(`CREATE TABLE IF NOT EXISTS receipts(reader TEXT,peer TEXT,upto INTEGER,PRIMARY KEY(reader,peer));
  CREATE INDEX IF NOT EXISTS message_pair ON items(target,author,id);`)
@@ -84,9 +101,30 @@ http.createServer(async(req,res)=>{
  req.setEncoding('utf8')
  for await(const chunk of req){raw+=chunk;if(raw.length>16384)return fail('Файл хэт том байна')}
  if(me&&(enforce(me)||sessions.get(token)!==session))return res.writableEnded?undefined:send({},401)
- const {description,theme,credential,action,invite,newPassword,viewOnce=false,club=0,keys=[],name,password,body='',file='',target='',parent=0,id,kind}=JSON.parse(raw)
+ let {email,description,theme,credential,action,invite,newPassword,viewOnce=false,club=0,keys=[],name,password,body='',file='',target='',parent=0,id,kind}=JSON.parse(raw)
  if(typeof target!=='string'||!Number.isSafeInteger(parent)||typeof body!=='string'||file!=='')return fail('Хүсэлт буруу байна')
- if(path==='/join')return send({error:'Gmail and invitation required'},403)
+ if(path==='/join'){
+ if(me||identity.enabled()||Date.now()>expires)return send({error:'Test registration closed.'},403)
+ if(limited('join',15))return send({error:'Please try again in a minute.'},429)
+ const code=crypto.createHash('sha256').update(typeof invite==='string'?invite.trim():'').digest('hex')
+ if(!tempCodes.has(code))return fail('Invalid invitation code.')
+ if(typeof name!=='string'||!/^[_\p{L}0-9]{2,20}$/u.test(name)||matches(name))return fail('Choose another username.')
+ if(typeof password!=='string'||password.length<12||password.length>128)return fail('Use 12–128 characters.')
+ const emailKey=mailKeyFor(email)
+ if(!emailKey)return fail('Check your email address.')
+ const salt=saltV2()
+ db.exec('BEGIN IMMEDIATE')
+ try{
+ if(sql('SELECT name FROM users').all().some(u=>u.name.toLowerCase()===name.toLowerCase())||sql('SELECT 1 FROM google_accounts WHERE mailKey=?').get(emailKey))throw Error()
+ sql('INSERT INTO testers VALUES(?,?,?)').run(name,emailKey,code)
+ sql('INSERT INTO users VALUES(?,?,?)').run(name,salt,hash(password,salt))
+ db.exec('COMMIT')
+ }catch{db.exec('ROLLBACK');return fail('Check your username, email and invitation. One may already be used.')}
+ const key=random()
+ sessions.set(key,{name,until:Date.now()+86400000})
+ res.setHeader('Set-Cookie','itgel='+key+'; HttpOnly; SameSite=Strict; Path=/'+config.cookie)
+ return send({})
+ }
  if(path==='/google/start'){
  if(limited('begin',40))return send({},429)
  return send(identity.begin(res,me))}
@@ -95,6 +133,7 @@ http.createServer(async(req,res)=>{
  const verified=await identity.verify(req,me,credential)
  if(!verified)return fail('Google баталгаажуулалт амжилтгүй боллоо.')
  const {subject,mailKey}=verified
+ if(sql('SELECT 1 FROM testers WHERE emailKey=? AND name<>?').get(mailKey,me||''))return fail('Email already in use.')
  if(sql('SELECT 1 FROM google_accounts WHERE mailKey=? AND subject<>?').get(mailKey,subject))return fail('Холбож чадсангүй.')
  const prior=sql('SELECT name FROM google_accounts WHERE subject=?').get(subject)
  const requested=JSON.parse(raw).name
@@ -117,10 +156,12 @@ http.createServer(async(req,res)=>{
  res.setHeader('Set-Cookie','itgel='+key+'; HttpOnly; SameSite=Strict; Path=/'+config.cookie)
  return send({})}
  if(path==='/login'){
+ if(typeof name==='string'&&name.includes('@'))name=sql('SELECT name FROM testers WHERE emailKey=?').get(mailKeyFor(name)||'')?.name||random().slice(0,20)
+ 
  if(typeof name!=='string'||!/^[_\p{L}0-9]{2,20}$/u.test(name)||typeof password!=='string'||password.length<8||password.length>128)return fail('Нэр 2–20 үсэг, тоо эсвэл _ байна. Нууц үг 8–128 тэмдэгт байна.')
  if(limited('auth:'+req.socket.remoteAddress,30)||limited(path+':'+name,6))return send({error:'Түр хүлээгээд дахин оролдоно уу.'},429)
  const u=sql('SELECT * FROM users WHERE name=?').get(name)
- if(identity.link(name)?.googleOnly||!crypto.timingSafeEqual(Buffer.from(hash(password,u?.salt||random()),'hex'),Buffer.from(u?.hash||'0'.repeat(128),'hex')))return fail('Нэр эсвэл нууц үг буруу')
+ if(identity.link(name)?.googleOnly||!crypto.timingSafeEqual(Buffer.from(hash(password,u?.salt||saltV2()),'hex'),Buffer.from(u?.hash||'0'.repeat(128),'hex')))return fail('Нэр эсвэл нууц үг буруу')
  if(enforce(name))return
  if(social.banned(name))return fail('Бүртгэлийг түдгэлзүүлсэн байна')
  const key=random()
@@ -158,7 +199,7 @@ http.createServer(async(req,res)=>{
  const u=sql('SELECT * FROM users WHERE name=?').get(me)
  if(typeof password!=='string'||password.length>128||!crypto.timingSafeEqual(Buffer.from(hash(password,u.salt),'hex'),Buffer.from(u.hash,'hex')))return fail('Нэр эсвэл нууц үг буруу')
  if(typeof newPassword!=='string'||newPassword.length<12||newPassword.length>128||newPassword===password)return fail('Шинэ нууц үг 12–128 тэмдэгттэй, хуучнаасаа өөр байна.')
- const salt=random()
+ const salt=saltV2()
  sql('UPDATE users SET salt=?,hash=? WHERE name=?').run(salt,hash(newPassword,salt),me)
  for(const [key,value] of sessions)if(value.name===me)sessions.delete(key)
  const key=random()
