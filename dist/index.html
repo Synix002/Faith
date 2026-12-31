@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Итгэл</title><link rel="stylesheet" href="style.css">
+<header><div><strong>✝ Итгэл</strong><nav></nav><button type="button" id="theme"></button><select id="language" aria-label="Language / Хэл"><option value="en">English</option><option value="mn">Монгол</option></select><button id="auth">Нэвтрэх</button></div></header>
+<main>
+<aside><section class="profile"><div class="land"></div><div id="avatar"></div><h2 id="username">Зочин</h2><small id="count"></small></section>
+<section><b>Сэдвүүд</b><div id="topics"></div></section></aside>
+<section id="center"><h2 id="heading">Нүүр</h2>
+<div id="tools"></div>
+<form id="composer">
+<textarea maxlength="280" required placeholder="Юу бодож байна?" aria-label="Бичвэр"></textarea>
+<div id="prompts"></div><small>Зураг 25 MB · Видео 250 MB хүртэл</small><div id="preview"></div>
+<footer><label>▧ Зураг / Видео · 10 хүртэл<input hidden type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"></label><small id="limit">280</small><button class="blue">Нийтлэх</button></footer>
+</form>
+<div id="feed">Ачаалж байна…</div></section>
+<aside><section><b>Хүмүүс</b><div id="people"></div></section><p>Итгэл<br>Туршилтын хувилбар</p></aside>
+</main>
+<dialog aria-labelledby="mode"><form id="login" novalidate>
+<button type="button" id="cancel" aria-label="Хаах">✕</button>
+<h2 id="mode"></h2>
+<label for="handle">Хэрэглэгчийн нэр</label>
+<input id="handle" autocomplete="username" placeholder="Жишээ нь Бат_Эрдэнэ" autocapitalize="none" required>
+<small id="hint"></small><div role="alert" id="nameError"></div>
+<div id="localAuth"><label for="pass">Нууц үг</label>
+<input id="pass" type="password" required>
+<small>8–128 тэмдэгт</small><div role="alert" id="passError"></div>
+<div id="repeatBox"><label for="repeat">Нууц үгээ давтана уу</label>
+<input id="repeat" type="password" autocomplete="new-password"><div role="alert" id="repeatError"></div></div>
+<label><input type="checkbox" id="reveal"> Нууц үг харуулах</label>
+</div><div id="invitation"></div><div role="alert" id="authError"></div>
+<button type="submit" class="blue" id="submitAuth"></button>
+<div id="googleAuth"></div><button type="button" id="switch"></button></form></dialog>
+<script src="app.js"></script></html>
+
+
+
