@@ -1,3 +1,4 @@
+const config=require('./config.cjs')
 const crypto=require('node:crypto')
 const fs=require('node:fs')
 const {OAuth2Client}=require('google-auth-library')
@@ -8,7 +9,7 @@ function identity(db){
  const sql=q=>db.prepare(q)
  if(!sql('PRAGMA table_info(google_accounts)').all().some(c=>c.name==='mailKey'))db.exec('ALTER TABLE google_accounts ADD COLUMN mailKey TEXT')
  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS gmail_once ON google_accounts(mailKey)')
- const keyPath=(process.env.TEST_DB||__dirname+'/private.sqlite')+'.mailkey'
+ const keyPath=(config.dbPath)+'.mailkey'
  if(!fs.existsSync(keyPath)){
  if(sql('SELECT 1 FROM google_accounts WHERE mailKey IS NOT NULL LIMIT 1').get())throw Error('Restore the original .mailkey file')
  fs.writeFileSync(keyPath,crypto.randomBytes(32),{flag:'wx',mode:0o600})
@@ -27,7 +28,7 @@ function identity(db){
  for(const [key,val] of pending)if(val.exp<Date.now())pending.delete(key)
  const key=crypto.randomBytes(32).toString('hex'),nonce=crypto.randomBytes(32).toString('hex')
  pending.set(key,{me,nonce,exp:Date.now()+300000})
- res.setHeader('Set-Cookie','itgel_flow='+key+'; HttpOnly; SameSite=Strict; Path=/google; Max-Age=300')
+ res.setHeader('Set-Cookie','itgel_flow='+key+'; HttpOnly; SameSite=Strict; Path=/google; Max-Age=300'+config.cookie)
  return {enabled:true,clientId,nonce}
  }
  async function verify(req,me,credential){
@@ -61,7 +62,7 @@ function identity(db){
 }
 module.exports=identity
 if(require.main===module){
- const db=new (require('node:sqlite').DatabaseSync)(__dirname+'/private.sqlite')
+ const db=new (require('node:sqlite').DatabaseSync)(config.dbPath)
  identity(db)
  const code=crypto.randomBytes(18).toString('base64url')
  db.prepare('INSERT INTO invitations VALUES(?,?,NULL)').run(digest(code),Date.now()+7*86400000)

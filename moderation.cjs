@@ -1,3 +1,4 @@
+const config=require('./config.cjs')
 const fs=require('node:fs')
 const lists=JSON.parse(fs.readFileSync(__dirname+'/rules.json','utf8').replace(/^\uFEFF/,''))
 function normalize(text){
@@ -37,7 +38,7 @@ function moderation(db){
 }
 module.exports={moderation,matches}
 if(require.main===module){
- const db=new (require('node:sqlite').DatabaseSync)(process.env.TEST_DB||__dirname+'/private.sqlite')
+ const db=new (require('node:sqlite').DatabaseSync)(config.dbPath)
  moderation(db)
  if(process.argv[2]==='correct'&&Number.isSafeInteger(Number(process.argv[3]))){
  const result=db.prepare('UPDATE strikes SET voided=1 WHERE id=? AND voided=0').run(Number(process.argv[3]))

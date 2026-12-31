@@ -1,7 +1,8 @@
+const config=require('./config.cjs')
 const http=require('node:http'),fs=require('node:fs'),crypto=require('node:crypto')
 const {DatabaseSync}=require('node:sqlite')
-const port=Number(process.env.PORT||3002),host='127.0.0.1:'+port
-const db=new DatabaseSync(process.env.TEST_DB||__dirname+'/private.sqlite')
+const {port,host}=config
+const db=new DatabaseSync(config.dbPath)
 db.exec(`CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY,salt TEXT,hash TEXT);
 CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY,author TEXT,target TEXT,body TEXT,file TEXT,time INTEGER,parent INTEGER);
 CREATE TABLE IF NOT EXISTS marks(name TEXT,id INTEGER,kind TEXT,PRIMARY KEY(name,id,kind));`)
@@ -50,6 +51,7 @@ http.createServer(async(req,res)=>{
  function send(x,status=200){res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(x))}
  const fail=m=>send({error:m},400)
  try{
+ if(req.url==='/healthz'&&req.method==='GET')return send({ok:true})
  if(req.headers.host!==host)return send({},403)
  const token=req.headers.cookie?.match(/(?:^|; )itgel=([a-f0-9]+)/)?.[1]
  const session=sessions.get(token),me=session?.until>Date.now()?session.name:null
@@ -59,7 +61,7 @@ http.createServer(async(req,res)=>{
  const status=policy.check(user,channel,text)
  if(!status)return false
  for(const [key,value] of sessions)if(value.name===user)sessions.delete(key)
- res.setHeader('Set-Cookie','itgel=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/')
+ res.setHeader('Set-Cookie','itgel=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/'+config.cookie)
  send({moderation:status},423)
  return true
  }
@@ -77,7 +79,7 @@ http.createServer(async(req,res)=>{
  if(['/', '/style.css','/app.js'].includes(path)){
  res.setHeader('Content-Type',({'/':'text/html','/style.css':'text/css','/app.js':'text/javascript'})[path]+'; charset=utf-8')
  return res.end(fs.readFileSync(__dirname+'/dist'+(path==='/'?'/index.html':path)))}
- if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')return send({},403)
+ if(req.method!=='POST'||req.headers.origin!==config.origin||req.headers['content-type']!=='application/json')return send({},403)
  let raw=''
  req.setEncoding('utf8')
  for await(const chunk of req){raw+=chunk;if(raw.length>16384)return fail('Файл хэт том байна')}
@@ -112,7 +114,7 @@ http.createServer(async(req,res)=>{
  const key=random()
  sessions.delete(token)
  sessions.set(key,{name,until:Date.now()+86400000})
- res.setHeader('Set-Cookie','itgel='+key+'; HttpOnly; SameSite=Strict; Path=/')
+ res.setHeader('Set-Cookie','itgel='+key+'; HttpOnly; SameSite=Strict; Path=/'+config.cookie)
  return send({})}
  if(path==='/login'){
  if(typeof name!=='string'||!/^[_\p{L}0-9]{2,20}$/u.test(name)||typeof password!=='string'||password.length<8||password.length>128)return fail('Нэр 2–20 үсэг, тоо эсвэл _ байна. Нууц үг 8–128 тэмдэгт байна.')
@@ -124,12 +126,12 @@ http.createServer(async(req,res)=>{
  const key=random()
  sessions.delete(token)
  sessions.set(key,{name,until:Date.now()+86400000})
- res.setHeader('Set-Cookie','itgel='+key+'; HttpOnly; SameSite=Strict; Path=/')
+ res.setHeader('Set-Cookie','itgel='+key+'; HttpOnly; SameSite=Strict; Path=/'+config.cookie)
  return send({})}
  if(path==='/logout'||path==='/logout-all'){
  if(me&&path==='/logout-all')for(const [key,value] of sessions)if(value.name===me)sessions.delete(key)
  sessions.delete(token)
- res.setHeader('Set-Cookie','itgel=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/')
+ res.setHeader('Set-Cookie','itgel=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/'+config.cookie)
  return send({})}
  if(path==='/discussions')return send(forum.list(me))
  if(path==='/feed')return send({me,strikeCount:me?policy.state(me).count:0,googleEnabled:identity.enabled(),linked:!!identity.link(me),googleOnly:!!identity.link(me)?.googleOnly,...social.state(me),people:me?sql('SELECT name FROM users WHERE name<>? AND name NOT IN (SELECT name FROM removed)').all(me).map(x=>x.name):[],
@@ -161,7 +163,7 @@ http.createServer(async(req,res)=>{
  for(const [key,value] of sessions)if(value.name===me)sessions.delete(key)
  const key=random()
  sessions.set(key,{name:me,until:Date.now()+86400000})
- res.setHeader('Set-Cookie','itgel='+key+'; HttpOnly; SameSite=Strict; Path=/')
+ res.setHeader('Set-Cookie','itgel='+key+'; HttpOnly; SameSite=Strict; Path=/'+config.cookie)
  return send({})
  }
  if(path==='/edit'){
@@ -200,4 +202,4 @@ http.createServer(async(req,res)=>{
  }else return fail('Алдаа')
  send({})
  }catch{fail('Хүсэлт буруу байна')}
-}).listen(port,'127.0.0.1',()=>console.log('http://'+host))
+}).listen(port,config.bind,()=>console.log(config.origin))

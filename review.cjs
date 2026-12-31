@@ -1,5 +1,6 @@
+const config=require('./config.cjs')
 const {DatabaseSync}=require('node:sqlite')
-const db=new DatabaseSync(process.env.TEST_DB||__dirname+'/private.sqlite')
+const db=new DatabaseSync(config.dbPath)
 const [action,value]=process.argv.slice(2)
 if(action==='restore')db.prepare('DELETE FROM suspended WHERE name=?').run(value)
 else if(['dismiss','suspend'].includes(action)){

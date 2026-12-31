@@ -1,7 +1,8 @@
+const config=require('./config.cjs')
 const fs=require('node:fs')
 const {pipeline}=require('node:stream/promises')
 module.exports=function(sql,random){
- const dir=process.env.MEDIA_DIR||__dirname+'/uploads'
+ const dir=config.uploads
  fs.mkdirSync(dir,{recursive:true})
  sql('CREATE TABLE IF NOT EXISTS assets(key TEXT PRIMARY KEY, owner TEXT, mime TEXT, created INTEGER, item INTEGER, position INTEGER)').run()
  if(!sql('PRAGMA table_info(assets)').all().some(c=>c.name==='onceOnly')){
@@ -22,7 +23,7 @@ module.exports=function(sql,random){
  }
  async function handle(req,res,me,send,removeAccount,active){
   if(req.url==='/upload'){
-   if(!me||req.method!=='POST'||req.headers.origin!=='http://'+req.headers.host)return send({},403)
+   if(!me||req.method!=='POST'||req.headers.origin!==config.origin)return send({},403)
    const mime=req.headers['content-type'],size=Number(req.headers['content-length'])
    if(!['image/jpeg','image/png','image/webp','image/gif','video/mp4','video/webm'].includes(mime)||!size||size>(mime.startsWith('video')?250:25)*1e6)return send({error:'Файлын хэмжээ эсвэл төрөл буруу'},400)
    const key=random(),path=dir+'/'+key
@@ -53,7 +54,7 @@ module.exports=function(sql,random){
   const row=sql("SELECT mime,onceOnly,opened,target,author FROM assets JOIN items ON items.id=assets.item WHERE key=? AND author NOT IN (SELECT name FROM removed) AND (target='' OR author=? OR target=?)").get(key,me,me)
   if(!row)return send({},404)
   if(row.target && row.mime.startsWith('image/')){
-   if(!me||req.method!=='POST'||req.headers.origin!=='http://'+req.headers.host||req.headers['x-itgel-view']!=='photo'||req.headers.range)return send({},404)
+   if(!me||req.method!=='POST'||req.headers.origin!==config.origin||req.headers['x-itgel-view']!=='photo'||req.headers.range)return send({},404)
    if(row.onceOnly){
     if(row.target!==me||!sql('UPDATE assets SET opened=1 WHERE key=? AND opened=0').run(key).changes)return send({},410)
     const erase=()=>fs.rm(dir+'/'+key,{force:true},()=>{})

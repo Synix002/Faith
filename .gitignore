@@ -1,0 +1,8 @@
+node_modules/
+runtime/
+uploads/
+*.sqlite*
+*.mailkey
+.env*
+google-client-id.txt
+*.log
