@@ -300,12 +300,13 @@ async function api(path,payload={}){
 const modal=$('dialog'), form=$('#login'), handle=$('#handle'), pass=$('#pass'), repeat=$('#repeat')
 let joining=false
 function username(){
+ if(!joining&&handle.value.trim().indexOf('@')>0)return handle.value.trim()
  return handle.value.normalize('NFC').trim().replace(/^@/,'').replace(/[.\s-]+/gu,'_')
 }
 function validate(){
  const name=username()
  $('#hint').textContent=name && name!==handle.value ? tr("Хадгалагдах нэр: @")+name : tr("2–20 үсэг, тоо, _ тэмдэг. Зай, цэг, зураас _ болно.")
- $('#nameError').textContent=!name?tr("Нэрээ оруулна уу."):name.includes('@')?tr("И-мэйл хаягийн оронд хэрэглэгчийн нэрээ оруулна уу."):!/^[_\p{L}0-9]+$/u.test(name)?tr("Нэрэнд зөвхөн үсэг, тоо болон _ ашиглана уу."):Array.from(name).length<2||Array.from(name).length>20?tr("Нэр 2–20 тэмдэгттэй байна."):''
+ $('#nameError').textContent=!name?tr("Нэрээ оруулна уу."):!joining&&name.includes('@')?'':name.includes('@')?tr("И-мэйл хаягийн оронд хэрэглэгчийн нэрээ оруулна уу."):!/^[_\p{L}0-9]+$/u.test(name)?tr("Нэрэнд зөвхөн үсэг, тоо болон _ ашиглана уу."):Array.from(name).length<2||Array.from(name).length>20?tr("Нэр 2–20 тэмдэгттэй байна."):''
  $('#passError').textContent=pass.value.length<8?tr("Нууц үг хамгийн багадаа 8 тэмдэгттэй байна."):pass.value.length>128?tr("Нууц үг 128 тэмдэгтээс хэтрэхгүй байна."):''
  $('#repeatError').textContent=joining&&pass.value!==repeat.value?tr("Нууц үг таарахгүй байна."):''
  return !['name','pass','repeat'].some(key=>$('#'+key+'Error').textContent)
@@ -367,11 +368,22 @@ function linkGoogle(box){
 
 function mode(join){
  joining=join
- $('#localAuth').hidden=join
- $('#submitAuth').hidden=join
+ const googleJoin=join&&data.googleEnabled
+ $('#googleAuth').replaceChildren()
+ $('#localAuth').hidden=googleJoin
+ $('#submitAuth').hidden=googleJoin
  $('#invitation').replaceChildren()
- pass.disabled=join
- if(join){
+ pass.disabled=googleJoin
+ if(join&&!googleJoin){
+ const box=$('#invitation')
+ add(box,'p',isMN?'Туршилтын бүртгэл. Сервер дахин асахад өгөгдөл устаж, код дахин ашиглагдаж болно. Имэйл баталгаажихгүй. Хувийн мэдээлэл бүү оруулаарай.':'Test only. A restart can erase accounts and reset invites. Email is unverified. Use a unique test password and avoid private data.')
+ for(const [id,label] of [['email',isMN?'Имэйл':'Email'],['invite',isMN?'Урилгын код':'Invitation code']]){
+ const input=add(box,'input')
+ input.id=id;input.placeholder=input.ariaLabel=label;input.required=true
+ input.type=id==='email'?'email':'text';input.autocomplete=id==='email'?'email':'off'
+ }
+ safetyNotice(box)
+ }else if(join){
  add($('#invitation'),'p',isMN?'Баталгаажсан Gmail хаяг болон нэг удаагийн урилга шаардлагатай.':'You need a verified Gmail address and a single-use invitation.')
  safetyNotice($('#invitation'))
  const code=add($('#invitation'),'input')
@@ -385,13 +397,17 @@ function mode(join){
  if(!code.value.trim()){code.focus();return}
  return {name:username(),invite:code.value.trim()}
  })
- }else googleButton($('#googleAuth'),'login',()=>({}))
+ }else if(data.googleEnabled)googleButton($('#googleAuth'),'login',()=>({}))
  pass.value=repeat.value=''
  $('#reveal').checked=false
  pass.type=repeat.type='password'
  pass.autocomplete=join?'new-password':'current-password'
  $('#repeatBox').hidden=!join
- repeat.disabled=true
+ repeat.disabled=!join||googleJoin
+ repeat.required=!repeat.disabled
+ pass.minLength=join?12:8
+ $('#localAuth small').textContent=(join?'12':'8')+(isMN?'–128 тэмдэгт':'–128 characters')
+ $('label[for=handle]').textContent=join?(isMN?'Нэр':'Username'):(isMN?'Нэр эсвэл имэйл':'Username or email')
  $('#mode').textContent=$('#submitAuth').textContent=join?tr("Бүртгүүлэх"):tr("Нэвтрэх")
  $('#switch').textContent=join?tr("Бүртгэлтэй юу? Нэвтрэх"):tr("Шинэ хэрэглэгч үү? Бүртгүүлэх")
  $('#hint').textContent=tr("2–20 үсэг, тоо, _ тэмдэг. Зай, цэг, зураас _ болно.")
@@ -412,16 +428,16 @@ form.oninput=e=>{
  if(e.target===$('#reveal'))return
  $('#authError').textContent=''
  validate()
- if(joining||!pass.value&&e.target===handle)$('#passError').textContent=''
- if(joining||!repeat.value&&e.target!==repeat)$('#repeatError').textContent=''
+ if(!pass.value&&e.target===handle)$('#passError').textContent=''
+ if(!repeat.value&&e.target!==repeat)$('#repeatError').textContent=''
 }
 form.onsubmit=async e=>{
  e.preventDefault()
- if(joining){$('#googleAuth button')?.click();return}
+ if(joining&&data.googleEnabled){$('#googleAuth button')?.click();return}
  if(!validate()||$('#submitAuth').disabled)return
  $('#submitAuth').disabled=$('#switch').disabled=true
  try{
- await api('login',{name:username(),password:pass.value})
+ await api(joining?'join':'login',{name:username(),password:pass.value,...(joining?{email:$('#email').value.trim(),invite:$('#invite').value.trim()}:{})})
  modal.close()
  await go(tr("Нүүр"))
  }catch(err){
