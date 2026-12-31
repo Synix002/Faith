@@ -1,0 +1,6 @@
+@echo off
+cd /d "%~dp0"
+node review.cjs
+node moderation.cjs
+pause
+
